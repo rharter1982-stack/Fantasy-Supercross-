@@ -1,0 +1,816 @@
+import { useState, useEffect, useCallback } from “react”;
+
+// ─── STATIC SEASON DATA ───────────────────────────────────────────────────────
+const STATIC_DATA = {
+season: “2026”, currentRound: 14, totalRounds: 17,
+lastRound: {
+number: 14, venue: “Huntington Bank Field”, city: “Cleveland, OH”,
+date: “April 18, 2026”, format: “Triple Crown”,
+results: [
+{ pos:1, rider:“Ken Roczen”,    number:94, team:“Progressive Suzuki”,        bike:“Suzuki”, points:25 },
+{ pos:2, rider:“Cooper Webb”,   number:2,  team:“Monster Energy Yamaha Star”, bike:“Yamaha”, points:22 },
+{ pos:3, rider:“Justin Cooper”, number:32, team:“Monster Energy Yamaha Star”, bike:“Yamaha”, points:20 },
+{ pos:4, rider:“Justin Hill”,   number:8,  team:“Team Tedder KTM”,            bike:“KTM”,    points:18 },
+{ pos:5, rider:“Chase Sexton”,  number:4,  team:“Red Bull KTM”,               bike:“KTM”,    points:16 },
+],
+dnf: [“Eli Tomac (hip injury – did not race)”],
+note: “Roczen wins Triple Crown overall (2-2-1). Lawrence crashed twice in Race 3, finished 6th. Tomac DNS with hip injury.”
+},
+standings: [
+{ pos:1,  rider:“Hunter Lawrence”, number:96, team:“Honda HRC Progressive”,     bike:“Honda”,     points:268, plate:“red” },
+{ pos:2,  rider:“Ken Roczen”,      number:94, team:“Progressive Suzuki”,         bike:“Suzuki”,    points:267 },
+{ pos:3,  rider:“Eli Tomac”,       number:3,  team:“Red Bull KTM”,               bike:“KTM”,       points:245, note:“Hip injury” },
+{ pos:4,  rider:“Cooper Webb”,     number:2,  team:“Monster Energy Yamaha Star”, bike:“Yamaha”,    points:231 },
+{ pos:5,  rider:“Chase Sexton”,    number:4,  team:“Red Bull KTM”,               bike:“KTM”,       points:198 },
+{ pos:6,  rider:“Justin Cooper”,   number:32, team:“Monster Energy Yamaha Star”, bike:“Yamaha”,    points:185 },
+{ pos:7,  rider:“Jorge Prado”,     number:26, team:“Red Bull GasGas”,            bike:“GasGas”,    points:172 },
+{ pos:8,  rider:“Justin Hill”,     number:8,  team:“Team Tedder KTM”,            bike:“KTM”,       points:160 },
+{ pos:9,  rider:“Malcolm Stewart”, number:27, team:“Rockstar Husqvarna”,         bike:“Husqvarna”, points:148 },
+{ pos:10, rider:“Dylan Ferrandis”, number:14, team:“Monster Energy Yamaha Star”, bike:“Yamaha”,    points:134 },
+],
+schedule: [
+{ round:14, city:“Cleveland, OH”,     venue:“Huntington Bank Field”,     date:“Apr 18”, status:“complete”, format:“Triple Crown” },
+{ round:15, city:“Philadelphia, PA”,  venue:“Lincoln Financial Field”,   date:“Apr 25”, status:“upcoming”, format:“Standard” },
+{ round:16, city:“Denver, CO”,        venue:“Empower Field at Mile High”, date:“May 2”,  status:“upcoming”, format:“Standard” },
+{ round:17, city:“Salt Lake City, UT”,venue:“Rice-Eccles Stadium”,       date:“May 9”,  status:“upcoming”, format:“E/W Showdown (Final)” },
+],
+nextRound: { number:15, venue:“Lincoln Financial Field”, city:“Philadelphia, PA”, date:“April 25, 2026”, format:“Standard (Single Main Event)” },
+injuries: [
+{ rider:“Eli Tomac”,  status:“QUESTIONABLE”, issue:“Hip injury (Cleveland crash)”, impact:“Could miss Philadelphia” },
+{ rider:“Jo Shimoda”, status:“OUT”,           issue:“Leg injury (250SX)”,           impact:“Out for season” },
+]
+};
+
+const PAST_ROUNDS = [
+{
+round:13, city:“Nashville, TN”, date:“April 11, 2026”,
+aiPicks:[{pos:1,rider:“Hunter Lawrence”},{pos:2,rider:“Ken Roczen”},{pos:3,rider:“Cooper Webb”},{pos:4,rider:“Chase Sexton”},{pos:5,rider:“Justin Hill”},{wildcard:“Jorge Prado”}],
+actualResults:[{pos:1,rider:“Hunter Lawrence”},{pos:2,rider:“Cooper Webb”},{pos:3,rider:“Ken Roczen”},{pos:4,rider:“Justin Hill”},{pos:5,rider:“Chase Sexton”}],
+pointsEarned:79, maxPoints:126, wildcardHit:false
+},
+{
+round:12, city:“St. Louis, MO”, date:“April 4, 2026”,
+aiPicks:[{pos:1,rider:“Ken Roczen”},{pos:2,rider:“Hunter Lawrence”},{pos:3,rider:“Cooper Webb”},{pos:4,rider:“Jorge Prado”},{pos:5,rider:“Justin Cooper”},{wildcard:“Malcolm Stewart”}],
+actualResults:[{pos:1,rider:“Ken Roczen”},{pos:2,rider:“Justin Cooper”},{pos:3,rider:“Malcolm Stewart”},{pos:4,rider:“Cooper Webb”},{pos:5,rider:“Hunter Lawrence”}],
+pointsEarned:66, maxPoints:126, wildcardHit:true
+},
+{
+round:11, city:“Detroit, MI”, date:“March 28, 2026”,
+aiPicks:[{pos:1,rider:“Eli Tomac”},{pos:2,rider:“Hunter Lawrence”},{pos:3,rider:“Ken Roczen”},{pos:4,rider:“Cooper Webb”},{pos:5,rider:“Chase Sexton”},{wildcard:“Jorge Prado”}],
+actualResults:[{pos:1,rider:“Ken Roczen”},{pos:2,rider:“Chase Sexton”},{pos:3,rider:“Hunter Lawrence”},{pos:4,rider:“Eli Tomac”},{pos:5,rider:“Cooper Webb”}],
+pointsEarned:54, maxPoints:126, wildcardHit:false
+}
+];
+
+const DEFAULT_PICKS = {
+round:15, city:“Philadelphia, PA”, analysisDate:“April 18, 2026”,
+alertMessage:“TITLE FIGHT: Lawrence leads Roczen by just 1 point with 3 rounds left. Tomac hip injury may end his title bid.”,
+picks:[
+{ pos:1, rider:“Ken Roczen”,     number:94, team:“Progressive Suzuki”,        bike:“Suzuki”, confidence:88, rmPoints:25,
+reasoning:“Roczen is on an absolute tear — 3 wins in his last 5 races, just 1 point off the championship lead. His 2.4 finishing average in the last 5 outings is elite. Outdoor venues like Philly suit his aggressive attacking style. He’s riding like a man possessed.”,
+stats:“3 wins last 5 | 2.4 avg finish | 5-race podium streak”, risk:“Lawrence will be desperate to respond” },
+{ pos:2, rider:“Hunter Lawrence”,number:96, team:“Honda HRC Progressive”,     bike:“Honda”,  confidence:82, rmPoints:22,
+reasoning:“Championship leader with 76.9% podium rate. Bounces back hard after setbacks — Nashville win after Cleveland DNF proved this. Honda is dialed on hard-pack and Lawrence is physically healthy.”,
+stats:“4 wins | 10 podiums | 76.9% podium rate”, risk:“1-point gap pressure could cause race-day mistakes” },
+{ pos:3, rider:“Cooper Webb”,    number:2,  team:“Monster Energy Yamaha Star”, bike:“Yamaha”, confidence:75, rmPoints:20,
+reasoning:“Reigning champion improving each race — 2nd overall in Cleveland from outside the top 10. 6 podiums and championship DNA. Yamaha strong at outdoor stadiums. Webb elevates when stakes are highest.”,
+stats:“1 win | 6 podiums | Improving trajectory”, risk:“Title math may limit his risk-taking at the front” },
+{ pos:4, rider:“Chase Sexton”,   number:4,  team:“Red Bull KTM”,               bike:“KTM”,    confidence:68, rmPoints:18,
+reasoning:“Back on form with podium in Detroit and top-5 in Cleveland. Fast qualifier all season. With Tomac questionable he becomes KTM’s lead podium hope.”,
+stats:“1 win | 2 podiums | Top qualifier consistency”, risk:“Tomac return could complicate team dynamics” },
+{ pos:5, rider:“Justin Cooper”,  number:32, team:“Monster Energy Yamaha Star”, bike:“Yamaha”, confidence:65, rmPoints:16,
+reasoning:“Career-best 2nd in St. Louis, 3rd overall Cleveland. Two Yamaha Star bikes running hot. Excellent starts and flying completely under the radar.”,
+stats:“Career-best 2nd @ St. Louis | Top-5 last 3 rounds”, risk:“Team may defer race strategy toward Webb” },
+],
+wildcard:{ rider:“Justin Hill”, number:8, team:“Team Tedder KTM”, bike:“KTM”, confidence:58, rmPoints:25,
+reasoning:“Back-to-back top-5s in Nashville and Cleveland (3rd in Race 3 at Cleveland). Ribs fully healed. Small team, zero pressure, maximum upside. Best value wildcard of the week.”,
+stats:“Top-5 last 2 rounds | 3rd in Cleveland Race 3”, risk:“Can disappear for stretches — inconsistent” },
+totalMaxPoints:126
+};
+
+// ─── PROMPTS ──────────────────────────────────────────────────────────────────
+const PICKS_PROMPT = (ctx) => `You are a professional supercross fantasy analyst for Rocky Mountain ATV/MC Fantasy Supercross 2026.
+
+SEASON STATE after Round 14 Cleveland (April 18 2026):
+
+- Lawrence (Honda) 268pts LEADS by 1 point over Roczen (Suzuki) 267pts
+- Tomac (KTM) 245pts, hip injury, DNS Cleveland, title effectively over
+- Cleveland Triple Crown overall: 1st Roczen, 2nd Webb, 3rd Justin Cooper, 4th Justin Hill, 5th Sexton
+- Lawrence crashed twice in Race 3 Cleveland, finished 6th overall
+- NEXT RACE: Round 15, Lincoln Financial Field, Philadelphia PA, April 25 2026, standard single main event
+- RM points: 1st=25, 2nd=22, 3rd=20, 4th=18, 5th=16, Wildcard=25
+  ${ctx ? `\nLATEST NEWS: ${ctx}` : “”}
+
+TASK: Output your Round 15 Philadelphia picks as a JSON object.
+IMPORTANT: Output ONLY the JSON. No explanation, no markdown, no backticks. Begin immediately with { and end with }.
+
+Required format:
+{
+“round”: 15,
+“city”: “Philadelphia, PA”,
+“analysisDate”: “April 2026”,
+“alertMessage”: “one sentence hot take on title fight”,
+“picks”: [
+{“pos”:1,“rider”:“Full Name”,“number”:94,“team”:“Team Name”,“bike”:“Brand”,“confidence”:85,“rmPoints”:25,“reasoning”:“analysis”,“stats”:“stats”,“risk”:“risk”},
+{“pos”:2,“rider”:“Full Name”,“number”:96,“team”:“Team Name”,“bike”:“Brand”,“confidence”:80,“rmPoints”:22,“reasoning”:“analysis”,“stats”:“stats”,“risk”:“risk”},
+{“pos”:3,“rider”:“Full Name”,“number”:2,“team”:“Team Name”,“bike”:“Brand”,“confidence”:72,“rmPoints”:20,“reasoning”:“analysis”,“stats”:“stats”,“risk”:“risk”},
+{“pos”:4,“rider”:“Full Name”,“number”:4,“team”:“Team Name”,“bike”:“Brand”,“confidence”:65,“rmPoints”:18,“reasoning”:“analysis”,“stats”:“stats”,“risk”:“risk”},
+{“pos”:5,“rider”:“Full Name”,“number”:32,“team”:“Team Name”,“bike”:“Brand”,“confidence”:60,“rmPoints”:16,“reasoning”:“analysis”,“stats”:“stats”,“risk”:“risk”}
+],
+“wildcard”: {“rider”:“Full Name”,“number”:8,“team”:“Team Name”,“bike”:“Brand”,“confidence”:55,“rmPoints”:25,“reasoning”:“analysis”,“stats”:“stats”,“risk”:“risk”},
+“totalMaxPoints”: 126
+}`;
+
+const POSTMORTEM_PROMPT = (data) => `You are a supercross fantasy analyst. Review these past pick results and give a post-mortem analysis.
+
+PAST RESULTS:
+${JSON.stringify(data, null, 2)}
+
+Output ONLY a JSON object. No markdown, no backticks. Begin with { end with }.
+
+Format:
+{
+“overallAccuracy”: “summary sentence”,
+“keyLessons”: [“lesson 1”, “lesson 2”, “lesson 3”],
+“riderPatterns”: [
+{“rider”: “Name”, “insight”: “pattern observed”, “recommendation”: “what to do differently”}
+],
+“wildcardAnalysis”: “analysis of wildcard pick patterns”,
+“improvementFocus”: [“area 1”, “area 2”]
+}`;
+
+// ─── SAFE JSON PARSER ─────────────────────────────────────────────────────────
+function safeParseJSON(raw) {
+if (!raw || typeof raw !== “string”) throw new Error(“No response text received”);
+
+// Strip any markdown fences
+let s = raw
+.replace(/^`json\s*/i, "") .replace(/^`\s*/i, “”)
+.replace(/```\s*$/i, “”)
+.trim();
+
+// Find first { and last matching }
+const firstBrace = s.indexOf(”{”);
+if (firstBrace === -1) throw new Error(`Response has no JSON object. Got: "${s.slice(0,100)}"`);
+
+s = s.slice(firstBrace);
+
+// Find the matching closing brace accounting for nesting
+let depth = 0;
+let endIdx = -1;
+let inStr = false;
+let esc = false;
+
+for (let i = 0; i < s.length; i++) {
+const ch = s[i];
+if (esc) { esc = false; continue; }
+if (ch === “\” && inStr) { esc = true; continue; }
+if (ch === ‘”’) { inStr = !inStr; continue; }
+if (inStr) continue;
+if (ch === “{”) depth++;
+else if (ch === “}”) {
+depth–;
+if (depth === 0) { endIdx = i; break; }
+}
+}
+
+// If no closing brace found, JSON was cut off — patch it
+if (endIdx === -1) {
+// Re-scan to count what’s open
+let ob = 0, ob2 = 0;
+inStr = false; esc = false;
+for (const ch of s) {
+if (esc) { esc = false; continue; }
+if (ch === “\” && inStr) { esc = true; continue; }
+if (ch === ‘”’) { inStr = !inStr; continue; }
+if (inStr) continue;
+if (ch === “{”) ob++;
+else if (ch === “}”) ob–;
+else if (ch === “[”) ob2++;
+else if (ch === “]”) ob2–;
+}
+if (inStr) s += ‘”’;
+for (let i = 0; i < Math.max(ob2, 0); i++) s += “]”;
+for (let i = 0; i < Math.max(ob, 0); i++) s += “}”;
+} else {
+s = s.slice(0, endIdx + 1);
+}
+
+return JSON.parse(s);
+}
+
+// ─── SHARED API CALLER ────────────────────────────────────────────────────────
+async function callClaude(userPrompt) {
+const res = await fetch(“https://api.anthropic.com/v1/messages”, {
+method: “POST”,
+headers: { “Content-Type”: “application/json” },
+body: JSON.stringify({
+model: “claude-sonnet-4-20250514”,
+max_tokens: 1400,
+messages: [{ role: “user”, content: userPrompt }]
+})
+});
+
+const data = await res.json();
+
+// Show full error from API if present
+if (!res.ok) {
+const msg = data?.error?.message || JSON.stringify(data);
+throw new Error(`API ${res.status}: ${msg}`);
+}
+
+// Extract text from response blocks
+const raw = (data.content || [])
+.map(b => (b.type === “text” ? b.text : “”))
+.join(””)
+.trim();
+
+if (!raw) throw new Error(“API returned empty content”);
+
+return raw;
+}
+
+// ─── HELPERS ─────────────────────────────────────────────────────────────────
+const bikeEmoji = { Honda:“🔴”, Suzuki:“🔵”, KTM:“🟠”, Yamaha:“🔵”, GasGas:“🔴”, Husqvarna:“🟣” };
+
+function Spinner({ size=18, color=”#f59e0b” }) {
+return <div style={{ width:size, height:size, border:`2px solid ${color}33`, borderTop:`2px solid ${color}`, borderRadius:“50%”, animation:“spin .75s linear infinite”, flexShrink:0 }} />;
+}
+
+function ConfidenceBar({ value, color=”#f59e0b” }) {
+return (
+<div style={{ display:“flex”, alignItems:“center”, gap:“8px” }}>
+<div style={{ flex:1, height:“5px”, background:“rgba(255,255,255,.07)”, borderRadius:“3px”, overflow:“hidden” }}>
+<div style={{ width:`${value}%`, height:“100%”, background:`linear-gradient(90deg,${color},${color}99)`, borderRadius:“3px”, transition:“width 1s ease” }} />
+</div>
+<span style={{ color, fontWeight:700, fontSize:“12px”, minWidth:“34px” }}>{value}%</span>
+</div>
+);
+}
+
+function PosBadge({ pos, large }) {
+const medals = {1:”#FFD700”,2:”#C0C0C0”,3:”#CD7F32”};
+const c = medals[pos] || “#374151”;
+const sz = large?“42px”:“28px”, fs = large?“16px”:“11px”;
+return <div style={{ width:sz, height:sz, borderRadius:“50%”, flexShrink:0, background:pos<=3?`radial-gradient(circle at 35% 35%,${c},${c}66)`:“rgba(255,255,255,.07)”, display:“flex”, alignItems:“center”, justifyContent:“center”, fontWeight:900, fontSize:fs, color:pos<=3?”#000”:”#6b7280”, boxShadow:pos<=3?`0 0 10px ${c}44`:“none”, border:`1px solid ${c}55` }}>{pos}</div>;
+}
+
+function NavTab({ label, active, onClick, badge }) {
+return (
+<button onClick={onClick} style={{ background:“none”, border:“none”, cursor:“pointer”, padding:“9px 12px”, fontSize:“11px”, fontWeight:active?700:500, color:active?”#f59e0b”:”#6b7280”, borderBottom:active?“2px solid #f59e0b”:“2px solid transparent”, transition:“all .18s”, textTransform:“uppercase”, letterSpacing:”.05em”, display:“flex”, alignItems:“center”, gap:“4px”, whiteSpace:“nowrap” }}>
+{label}
+{badge && <span style={{ background:”#ef4444”, color:”#fff”, borderRadius:“10px”, padding:“1px 5px”, fontSize:“9px”, fontWeight:700 }}>{badge}</span>}
+</button>
+);
+}
+
+function PickCard({ pick, isWildcard, isLoading }) {
+const [open, setOpen] = useState(false);
+const accent = isWildcard?”#a855f7”:”#f59e0b”;
+if (isLoading) return (
+<div style={{ background:“rgba(255,255,255,.03)”, border:“1px solid rgba(255,255,255,.07)”, borderRadius:“11px”, padding:“14px”, marginBottom:“9px” }}>
+<div style={{ display:“flex”, gap:“11px”, alignItems:“center” }}>
+<div style={{ width:“42px”, height:“42px”, borderRadius:“50%”, background:“rgba(245,158,11,.07)”, animation:“pulse 1.5s infinite” }} />
+<div style={{ flex:1 }}>
+<div style={{ height:“14px”, background:“rgba(255,255,255,.05)”, borderRadius:“4px”, width:“55%”, marginBottom:“8px”, animation:“pulse 1.5s infinite” }} />
+<div style={{ height:“5px”, background:“rgba(255,255,255,.03)”, borderRadius:“3px”, width:“80%”, animation:“pulse 1.5s infinite” }} />
+</div>
+</div>
+</div>
+);
+return (
+<div onClick={()=>setOpen(!open)} style={{ background:“linear-gradient(135deg,rgba(255,255,255,.05),rgba(255,255,255,.02))”, border:`1px solid ${open?accent+"44":"rgba(255,255,255,.07)"}`, borderRadius:“11px”, padding:“14px”, cursor:“pointer”, transition:“all .2s”, marginBottom:“9px”, boxShadow:open?`0 4px 20px ${accent}12`:“none” }}>
+<div style={{ display:“flex”, alignItems:“center”, gap:“11px” }}>
+{isWildcard
+? <div style={{ width:“42px”, height:“42px”, borderRadius:“50%”, flexShrink:0, background:“linear-gradient(135deg,#a855f7,#7c3aed)”, display:“flex”, alignItems:“center”, justifyContent:“center”, fontSize:“19px” }}>⚡</div>
+: <PosBadge pos={pick.pos} large />}
+<div style={{ flex:1, minWidth:0 }}>
+<div style={{ display:“flex”, justifyContent:“space-between”, alignItems:“flex-start” }}>
+<div>
+<div style={{ fontWeight:800, fontSize:“15px”, color:”#f9fafb” }}>#{pick.number} {pick.rider}</div>
+<div style={{ fontSize:“11px”, color:”#4b5563”, marginTop:“2px” }}>{bikeEmoji[pick.bike]||“🏍”} {pick.team}</div>
+</div>
+<div style={{ background:`${accent}18`, border:`1px solid ${accent}33`, borderRadius:“7px”, padding:“3px 9px”, color:accent, fontWeight:800, fontSize:“14px”, flexShrink:0, marginLeft:“8px” }}>+{pick.rmPoints}</div>
+</div>
+<div style={{ marginTop:“7px” }}><ConfidenceBar value={pick.confidence} color={accent} /></div>
+</div>
+<span style={{ color:”#374151”, fontSize:“11px”, marginLeft:“4px” }}>{open?“▲”:“▼”}</span>
+</div>
+{open && (
+<div style={{ marginTop:“12px”, paddingTop:“12px”, borderTop:“1px solid rgba(255,255,255,.05)”, animation:“fadeIn .2s ease” }}>
+<div style={{ background:“rgba(0,0,0,.3)”, borderRadius:“8px”, padding:“11px”, marginBottom:“9px” }}>
+<div style={{ fontSize:“10px”, color:accent, fontWeight:700, marginBottom:“5px”, textTransform:“uppercase”, letterSpacing:”.06em” }}>🎙 Analyst Take</div>
+<p style={{ color:”#d1d5db”, fontSize:“13px”, lineHeight:1.6, margin:0 }}>{pick.reasoning}</p>
+</div>
+<div style={{ display:“grid”, gridTemplateColumns:“1fr 1fr”, gap:“7px” }}>
+<div style={{ background:“rgba(34,197,94,.07)”, border:“1px solid rgba(34,197,94,.17)”, borderRadius:“7px”, padding:“9px” }}>
+<div style={{ fontSize:“9px”, color:”#22c55e”, fontWeight:700, marginBottom:“4px”, textTransform:“uppercase” }}>📊 Stats</div>
+<div style={{ fontSize:“12px”, color:”#d1d5db”, lineHeight:1.5 }}>{pick.stats}</div>
+</div>
+<div style={{ background:“rgba(239,68,68,.07)”, border:“1px solid rgba(239,68,68,.17)”, borderRadius:“7px”, padding:“9px” }}>
+<div style={{ fontSize:“9px”, color:”#ef4444”, fontWeight:700, marginBottom:“4px”, textTransform:“uppercase” }}>⚠️ Risk</div>
+<div style={{ fontSize:“12px”, color:”#d1d5db”, lineHeight:1.5 }}>{pick.risk}</div>
+</div>
+</div>
+</div>
+)}
+</div>
+);
+}
+
+// ─── DEBUG PANEL ──────────────────────────────────────────────────────────────
+function DebugPanel({ log }) {
+const [open, setOpen] = useState(false);
+if (!log.length) return null;
+return (
+<div style={{ marginTop:“10px” }}>
+<button onClick={()=>setOpen(!open)} style={{ background:“rgba(99,102,241,.08)”, border:“1px solid rgba(99,102,241,.2)”, borderRadius:“6px”, padding:“5px 10px”, cursor:“pointer”, color:”#818cf8”, fontSize:“10px”, fontFamily:“inherit”, fontWeight:700 }}>
+🔍 {open?“Hide”:“Show”} Debug Log ({log.length} entries)
+</button>
+{open && (
+<div style={{ marginTop:“6px”, background:“rgba(0,0,0,.5)”, border:“1px solid rgba(99,102,241,.2)”, borderRadius:“8px”, padding:“10px”, maxHeight:“200px”, overflowY:“auto” }}>
+{log.map((l,i) => (
+<div key={i} style={{ fontSize:“10px”, fontFamily:“monospace”, color: l.type===“error”?”#f87171”:l.type===“warn”?”#fcd34d”:”#86efac”, marginBottom:“4px”, lineHeight:1.4, wordBreak:“break-all” }}>
+[{l.type.toUpperCase()}] {l.msg}
+</div>
+))}
+</div>
+)}
+</div>
+);
+}
+
+// ─── MAIN APP ─────────────────────────────────────────────────────────────────
+export default function RMFantasySX() {
+const [tab, setTab] = useState(“picks”);
+const [picks, setPicks] = useState(DEFAULT_PICKS);
+const [loading, setLoading] = useState(false);
+const [lastUpdated, setLastUpdated] = useState(new Date());
+const [refreshCount, setRefreshCount] = useState(0);
+const [error, setError] = useState(null);
+const [userContext, setUserContext] = useState(””);
+const [showCtx, setShowCtx] = useState(false);
+const [loaded, setLoaded] = useState(false);
+const [debugLog, setDebugLog] = useState([]);
+const [postmortem, setPostmortem] = useState(null);
+const [pmLoading, setPmLoading] = useState(false);
+const [pmError, setPmError] = useState(null);
+
+useEffect(() => { setTimeout(() => setLoaded(true), 120); }, []);
+
+const log = useCallback((type, msg) => {
+setDebugLog(prev => […prev.slice(-20), { type, msg: typeof msg === “object” ? JSON.stringify(msg) : String(msg) }]);
+}, []);
+
+const timeAgo = () => {
+const s = Math.floor((new Date() - lastUpdated) / 1000);
+if (s < 60) return “just now”;
+if (s < 3600) return `${Math.floor(s/60)}m ago`;
+return `${Math.floor(s/3600)}h ago`;
+};
+
+// ── REFRESH PICKS ──────────────────────────────────────────────────────────
+const refreshPicks = useCallback(async (ctx = “”) => {
+setLoading(true);
+setError(null);
+setDebugLog([]);
+
+```
+try {
+  log("info", "Calling Claude API for picks...");
+  const prompt = PICKS_PROMPT(ctx);
+  const raw = await callClaude(prompt);
+
+  log("info", `Raw response (first 200 chars): ${raw.slice(0, 200)}`);
+
+  const parsed = safeParseJSON(raw);
+  log("info", `Parsed keys: ${Object.keys(parsed).join(", ")}`);
+
+  // Validate
+  if (!parsed.picks) throw new Error("Response missing 'picks' field");
+  if (!Array.isArray(parsed.picks)) throw new Error(`'picks' is not an array, got: ${typeof parsed.picks}`);
+  if (parsed.picks.length !== 5) throw new Error(`Expected 5 picks, got ${parsed.picks.length}`);
+  if (!parsed.wildcard) throw new Error("Response missing 'wildcard' field");
+  if (!parsed.wildcard.rider) throw new Error("Wildcard missing 'rider' field");
+
+  // Force-correct points
+  const rmMap = {1:25, 2:22, 3:20, 4:18, 5:16};
+  parsed.picks = parsed.picks.map(p => ({ ...p, rmPoints: rmMap[p.pos] ?? p.rmPoints }));
+  parsed.wildcard.rmPoints = 25;
+  parsed.totalMaxPoints = 126;
+
+  log("info", "Picks parsed and validated successfully");
+  setPicks(parsed);
+  setLastUpdated(new Date());
+  setRefreshCount(c => c + 1);
+
+} catch (e) {
+  log("error", e.message);
+  setError(e.message);
+} finally {
+  setLoading(false);
+}
+```
+
+}, [log]);
+
+// ── POST-MORTEM ────────────────────────────────────────────────────────────
+const runPostMortem = useCallback(async () => {
+setPmLoading(true);
+setPmError(null);
+setPostmortem(null);
+
+```
+const summary = PAST_ROUNDS.map(r => ({
+  round: r.round, city: r.city, date: r.date,
+  pointsEarned: r.pointsEarned, maxPoints: r.maxPoints,
+  accuracy: `${Math.round((r.pointsEarned/r.maxPoints)*100)}%`,
+  wildcardHit: r.wildcardHit,
+  misses: r.aiPicks.filter(p => p.pos).map(p => {
+    const actual = r.actualResults.find(a => a.pos === p.pos);
+    const hit = actual?.rider === p.rider;
+    return hit ? null : `P${p.pos}: picked ${p.rider}, actual ${actual?.rider||"?"}`;
+  }).filter(Boolean)
+}));
+
+try {
+  const raw = await callClaude(POSTMORTEM_PROMPT(summary));
+  const parsed = safeParseJSON(raw);
+  setPostmortem(parsed);
+} catch (e) {
+  setPmError(e.message);
+} finally {
+  setPmLoading(false);
+}
+```
+
+}, []);
+
+const injuryBadge = STATIC_DATA.injuries.filter(i => i.status !== “HEALTHY”).length;
+const totalPts = PAST_ROUNDS.reduce((a,r) => a+r.pointsEarned, 0);
+const totalMax = PAST_ROUNDS.reduce((a,r) => a+r.maxPoints, 0);
+const accuracyPct = Math.round((totalPts/totalMax)*100);
+
+return (
+<div style={{ fontFamily:”‘Barlow Condensed’,‘Oswald’,‘Arial Narrow’,sans-serif”, background:“linear-gradient(160deg,#08080e 0%,#0d1117 55%,#080e08 100%)”, minHeight:“100vh”, color:”#f9fafb”, opacity:loaded?1:0, transition:“opacity .4s ease” }}>
+<style>{`@keyframes spin{to{transform:rotate(360deg)}} @keyframes pulse{0%,100%{opacity:.3}50%{opacity:.7}} @keyframes fadeIn{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}} ::-webkit-scrollbar{width:3px;height:3px} ::-webkit-scrollbar-thumb{background:#333;border-radius:2px}`}</style>
+
+```
+  {/* ── HEADER ── */}
+  <div style={{ background:"linear-gradient(180deg,rgba(245,158,11,.11) 0%,transparent 100%)", borderBottom:"1px solid rgba(245,158,11,.16)", padding:"12px 16px 0", position:"sticky", top:0, zIndex:20, backdropFilter:"blur(14px)" }}>
+    <div style={{ display:"flex", alignItems:"center", gap:"10px", marginBottom:"9px" }}>
+      <div style={{ width:"42px", height:"42px", background:"linear-gradient(135deg,#f59e0b,#d97706)", borderRadius:"9px", display:"flex", alignItems:"center", justifyContent:"center", fontSize:"20px", flexShrink:0 }}>🏁</div>
+      <div style={{ flex:1, minWidth:0 }}>
+        <div style={{ fontSize:"9px", color:"#f59e0b", fontWeight:700, letterSpacing:".14em", textTransform:"uppercase" }}>Rocky Mountain ATV/MC</div>
+        <div style={{ fontSize:"19px", fontWeight:900, textTransform:"uppercase", letterSpacing:".03em", lineHeight:1.1 }}>Fantasy Supercross</div>
+        <div style={{ fontSize:"9px", color:"#374151" }}>2026 Season · AI Analyst</div>
+      </div>
+      <button onClick={() => refreshPicks(userContext)} disabled={loading}
+        style={{ background:loading?"rgba(245,158,11,.06)":"linear-gradient(135deg,rgba(245,158,11,.18),rgba(245,158,11,.08))", border:"1px solid rgba(245,158,11,.35)", borderRadius:"10px", padding:"8px 10px", cursor:loading?"not-allowed":"pointer", display:"flex", flexDirection:"column", alignItems:"center", gap:"3px", minWidth:"52px" }}>
+        {loading ? <Spinner size={17}/> : <span style={{ fontSize:"15px" }}>🔄</span>}
+        <span style={{ fontSize:"8px", color:"#f59e0b", fontWeight:700, textTransform:"uppercase" }}>{loading?"...":"Refresh"}</span>
+      </button>
+    </div>
+
+    <div style={{ background:"linear-gradient(135deg,rgba(239,68,68,.09),rgba(245,158,11,.06))", border:"1px solid rgba(239,68,68,.2)", borderRadius:"7px", padding:"7px 10px", marginBottom:"8px", display:"flex", alignItems:"flex-start", gap:"7px" }}>
+      <span style={{ fontSize:"12px", flexShrink:0 }}>🔥</span>
+      <span style={{ fontSize:"11px", color:"#fca5a5", lineHeight:1.45 }}><strong>BREAKING:</strong> {picks.alertMessage}</span>
+    </div>
+
+    <div style={{ marginBottom:"7px" }}>
+      <button onClick={() => setShowCtx(!showCtx)} style={{ background:"none", border:"none", cursor:"pointer", color:"#374151", fontSize:"10px", padding:0, display:"flex", alignItems:"center", gap:"4px" }}>
+        <span style={{ fontSize:"9px" }}>{showCtx?"▲":"▼"}</span>
+        Add context for smarter picks (injuries, weather, qualifying…)
+      </button>
+      {showCtx && (
+        <div style={{ marginTop:"7px", display:"flex", gap:"7px" }}>
+          <input value={userContext} onChange={e => setUserContext(e.target.value)}
+            onKeyDown={e => { if(e.key==="Enter"&&!loading){refreshPicks(userContext);setShowCtx(false);} }}
+            placeholder="e.g. Tomac confirmed out, rain forecast…"
+            style={{ flex:1, background:"rgba(255,255,255,.04)", border:"1px solid rgba(255,255,255,.1)", borderRadius:"7px", padding:"7px 10px", color:"#f9fafb", fontSize:"11px", outline:"none", fontFamily:"inherit" }} />
+          <button onClick={()=>{refreshPicks(userContext);setShowCtx(false);}} disabled={loading}
+            style={{ background:"linear-gradient(135deg,#f59e0b,#d97706)", border:"none", borderRadius:"7px", padding:"7px 12px", cursor:"pointer", color:"#000", fontWeight:800, fontSize:"11px", whiteSpace:"nowrap" }}>Go</button>
+        </div>
+      )}
+    </div>
+
+    <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:"6px" }}>
+      <div style={{ fontSize:"9px", color:"#374151" }}>
+        {refreshCount > 0 ? `✅ Refreshed ${refreshCount}x` : "📡 Base analysis loaded"} · {timeAgo()}
+      </div>
+      {error && (
+        <div style={{ fontSize:"9px", color:"#ef4444", maxWidth:"200px", textAlign:"right", lineHeight:1.3, cursor:"pointer" }}
+          onClick={() => setTab("picks")}>
+          ⚠️ {error.slice(0, 60)}{error.length > 60 ? "…" : ""}
+        </div>
+      )}
+    </div>
+
+    <div style={{ display:"flex", overflowX:"auto", borderBottom:"1px solid rgba(255,255,255,.04)" }}>
+      <NavTab label="Picks"      active={tab==="picks"}      onClick={()=>setTab("picks")}      badge={`R${picks.round}`} />
+      <NavTab label="Standings"  active={tab==="standings"}  onClick={()=>setTab("standings")} />
+      <NavTab label="Last Race"  active={tab==="results"}    onClick={()=>setTab("results")} />
+      <NavTab label="Schedule"   active={tab==="schedule"}   onClick={()=>setTab("schedule")} />
+      <NavTab label="Injuries"   active={tab==="injuries"}   onClick={()=>setTab("injuries")}   badge={injuryBadge} />
+      <NavTab label="Post-Mortem" active={tab==="postmortem"} onClick={()=>setTab("postmortem")} />
+    </div>
+  </div>
+
+  {/* ── CONTENT ── */}
+  <div style={{ padding:"14px 16px", maxWidth:"600px", margin:"0 auto" }}>
+
+    {/* ══ PICKS ══ */}
+    {tab==="picks" && (
+      <div style={{ animation:"fadeIn .3s ease" }}>
+        <div style={{ background:"linear-gradient(135deg,rgba(245,158,11,.09),rgba(245,158,11,.03))", border:"1px solid rgba(245,158,11,.2)", borderRadius:"11px", padding:"12px 13px", marginBottom:"12px" }}>
+          <div style={{ display:"flex", justifyContent:"space-between", alignItems:"flex-start" }}>
+            <div>
+              <div style={{ fontSize:"9px", color:"#f59e0b", fontWeight:700, textTransform:"uppercase", letterSpacing:".1em" }}>Round {picks.round} · {picks.city}</div>
+              <div style={{ fontWeight:800, fontSize:"16px", marginTop:"1px" }}>{STATIC_DATA.nextRound.venue}</div>
+              <div style={{ fontSize:"10px", color:"#4b5563", marginTop:"2px" }}>📅 {STATIC_DATA.nextRound.date} · {STATIC_DATA.nextRound.format}</div>
+            </div>
+            <div style={{ textAlign:"right" }}>
+              <div style={{ fontSize:"9px", color:"#4b5563" }}>Max Pts</div>
+              <div style={{ fontWeight:900, fontSize:"28px", color:"#f59e0b", lineHeight:1 }}>{picks.totalMaxPoints}</div>
+            </div>
+          </div>
+        </div>
+
+        <div style={{ fontSize:"10px", color:"#374151", marginBottom:"9px" }}>💡 Tap card for reasoning · 🔄 Refresh for updated AI picks</div>
+        <div style={{ fontSize:"11px", color:"#f59e0b", fontWeight:700, textTransform:"uppercase", letterSpacing:".08em", marginBottom:"7px" }}>📍 Positions 1–5</div>
+        {loading ? Array(5).fill(0).map((_,i) => <PickCard key={i} isLoading/>) : picks.picks.map(p => <PickCard key={p.pos} pick={p}/>)}
+        <div style={{ fontSize:"11px", color:"#a855f7", fontWeight:700, textTransform:"uppercase", letterSpacing:".08em", marginBottom:"7px", marginTop:"14px" }}>⚡ Weekly Wildcard</div>
+        {loading ? <PickCard isLoading isWildcard/> : <PickCard pick={picks.wildcard} isWildcard/>}
+
+        <div style={{ background:"rgba(255,255,255,.02)", border:"1px solid rgba(255,255,255,.06)", borderRadius:"11px", padding:"12px", marginTop:"12px" }}>
+          <div style={{ fontSize:"10px", color:"#4b5563", fontWeight:700, textTransform:"uppercase", letterSpacing:".06em", marginBottom:"9px" }}>RM Points Guide</div>
+          <div style={{ display:"grid", gridTemplateColumns:"repeat(3,1fr)", gap:"5px" }}>
+            {[["1st",25],["2nd",22],["3rd",20],["4th",18],["5th",16],["Wildcard",25]].map(([lbl,pts]) => (
+              <div key={lbl} style={{ background:"rgba(245,158,11,.04)", border:"1px solid rgba(245,158,11,.1)", borderRadius:"7px", padding:"7px", textAlign:"center" }}>
+                <div style={{ fontSize:"9px", color:"#6b7280" }}>{lbl}</div>
+                <div style={{ fontSize:"19px", fontWeight:900, color:"#f59e0b" }}>{pts}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <DebugPanel log={debugLog} />
+      </div>
+    )}
+
+    {/* ══ STANDINGS ══ */}
+    {tab==="standings" && (
+      <div style={{ animation:"fadeIn .3s ease" }}>
+        <div style={{ display:"flex", justifyContent:"space-between", marginBottom:"10px" }}>
+          <div style={{ fontWeight:800, fontSize:"16px" }}>450SX Championship</div>
+          <div style={{ fontSize:"10px", color:"#374151" }}>After Rnd {STATIC_DATA.currentRound}/{STATIC_DATA.totalRounds}</div>
+        </div>
+        <div style={{ background:"rgba(255,215,0,.04)", border:"1px solid rgba(255,215,0,.14)", borderRadius:"11px", padding:"12px", marginBottom:"11px" }}>
+          <div style={{ fontSize:"9px", color:"#fbbf24", fontWeight:700, textTransform:"uppercase", letterSpacing:".08em", marginBottom:"7px" }}>🏆 Title Fight — 3 Rounds Left</div>
+          <div style={{ display:"flex", gap:"6px" }}>
+            {STATIC_DATA.standings.slice(0,3).map((r,i) => (
+              <div key={r.pos} style={{ flex:1, background:"rgba(0,0,0,.3)", borderRadius:"8px", padding:"9px", textAlign:"center", border:`1px solid ${["#FFD70033","#C0C0C033","#CD7F3233"][i]}` }}>
+                <div style={{ fontSize:"18px" }}>{["🥇","🥈","🥉"][i]}</div>
+                <div style={{ fontWeight:800, fontSize:"12px", color:"#f9fafb", marginTop:"3px" }}>{r.rider.split(" ").pop()}</div>
+                <div style={{ fontWeight:900, fontSize:"21px", color:["#FFD700","#C0C0C0","#CD7F32"][i], lineHeight:1.1 }}>{r.points}</div>
+                {r.note && <div style={{ fontSize:"9px", color:"#ef4444" }}>⚠️</div>}
+              </div>
+            ))}
+          </div>
+        </div>
+        {STATIC_DATA.standings.map(r => (
+          <div key={r.rider} style={{ display:"flex", alignItems:"center", gap:"10px", padding:"9px 11px", borderRadius:"7px", background:"rgba(255,255,255,.02)", border:"1px solid rgba(255,255,255,.04)", marginBottom:"4px" }}>
+            <PosBadge pos={r.pos}/>
+            <div style={{ flex:1, minWidth:0 }}>
+              <div style={{ fontSize:"14px", fontWeight:700, color:"#f9fafb", display:"flex", alignItems:"center", gap:"5px" }}>
+                #{r.number} {r.rider}
+                {r.plate==="red" && <span>🔴</span>}
+                {r.note && <span style={{ fontSize:"9px", color:"#ef4444", background:"rgba(239,68,68,.12)", borderRadius:"3px", padding:"1px 4px" }}>⚠️</span>}
+              </div>
+              <div style={{ fontSize:"10px", color:"#374151" }}>{bikeEmoji[r.bike]} {r.bike}</div>
+            </div>
+            <div style={{ textAlign:"right" }}>
+              <div style={{ fontWeight:800, fontSize:"15px", color:r.pos===1?"#FFD700":"#f9fafb" }}>{r.points}</div>
+              {r.pos>1 && <div style={{ fontSize:"10px", color:"#374151" }}>-{STATIC_DATA.standings[0].points-r.points}</div>}
+            </div>
+          </div>
+        ))}
+      </div>
+    )}
+
+    {/* ══ LAST RACE ══ */}
+    {tab==="results" && (
+      <div style={{ animation:"fadeIn .3s ease" }}>
+        <div style={{ marginBottom:"12px" }}>
+          <div style={{ fontWeight:800, fontSize:"17px" }}>Round {STATIC_DATA.lastRound.number} Results</div>
+          <div style={{ fontSize:"11px", color:"#4b5563", marginTop:"2px" }}>📍 {STATIC_DATA.lastRound.city} · {STATIC_DATA.lastRound.date}</div>
+          <div style={{ fontSize:"10px", color:"#f59e0b", marginTop:"1px" }}>{STATIC_DATA.lastRound.venue} · {STATIC_DATA.lastRound.format}</div>
+        </div>
+        <div style={{ background:"rgba(255,255,255,.02)", border:"1px solid rgba(255,255,255,.06)", borderRadius:"9px", padding:"11px", marginBottom:"11px" }}>
+          <div style={{ fontSize:"9px", color:"#374151", fontWeight:700, textTransform:"uppercase", marginBottom:"5px" }}>Race Note</div>
+          <p style={{ color:"#d1d5db", fontSize:"12px", lineHeight:1.55, margin:0 }}>{STATIC_DATA.lastRound.note}</p>
+        </div>
+        {STATIC_DATA.lastRound.results.map(r => {
+          const mc={1:"#FFD700",2:"#C0C0C0",3:"#CD7F32"}; const c=mc[r.pos]||"transparent";
+          return (
+            <div key={r.pos} style={{ display:"flex", alignItems:"center", gap:"10px", padding:"10px 12px", background:"rgba(255,255,255,.02)", border:"1px solid rgba(255,255,255,.05)", borderRadius:"8px", marginBottom:"5px" }}>
+              <PosBadge pos={r.pos} large/>
+              <div style={{ flex:1 }}>
+                <div style={{ fontWeight:700, color:"#f9fafb" }}>#{r.number} {r.rider}</div>
+                <div style={{ fontSize:"10px", color:"#374151" }}>{bikeEmoji[r.bike]} {r.team}</div>
+              </div>
+              <div style={{ background:`${c}18`, border:`1px solid ${c}33`, borderRadius:"7px", padding:"3px 9px", color:c||"#6b7280", fontWeight:800, fontSize:"14px" }}>+{r.points}</div>
+            </div>
+          );
+        })}
+        {STATIC_DATA.lastRound.dnf.length > 0 && (
+          <div style={{ background:"rgba(239,68,68,.06)", border:"1px solid rgba(239,68,68,.18)", borderRadius:"8px", padding:"9px", marginTop:"8px" }}>
+            <div style={{ fontSize:"9px", color:"#ef4444", fontWeight:700, textTransform:"uppercase", marginBottom:"4px" }}>⚠️ DNS / DNF</div>
+            {STATIC_DATA.lastRound.dnf.map((d,i) => <div key={i} style={{ fontSize:"12px", color:"#fca5a5" }}>{d}</div>)}
+          </div>
+        )}
+      </div>
+    )}
+
+    {/* ══ SCHEDULE ══ */}
+    {tab==="schedule" && (
+      <div style={{ animation:"fadeIn .3s ease" }}>
+        <div style={{ fontWeight:800, fontSize:"16px", marginBottom:"11px" }}>Final 4 Rounds — 2026</div>
+        {STATIC_DATA.schedule.map(r => (
+          <div key={r.round} style={{ background:r.status==="upcoming"?"rgba(245,158,11,.04)":"rgba(255,255,255,.02)", border:`1px solid ${r.status==="upcoming"?"rgba(245,158,11,.18)":"rgba(255,255,255,.04)"}`, borderRadius:"9px", padding:"11px 13px", marginBottom:"7px", display:"flex", alignItems:"center", gap:"11px" }}>
+            <div style={{ width:"36px", height:"36px", borderRadius:"50%", flexShrink:0, background:r.status==="upcoming"?"rgba(245,158,11,.1)":"rgba(255,255,255,.03)", display:"flex", alignItems:"center", justifyContent:"center", fontWeight:900, fontSize:"13px", color:r.status==="upcoming"?"#f59e0b":"#374151" }}>{r.round}</div>
+            <div style={{ flex:1 }}>
+              <div style={{ fontWeight:700, fontSize:"14px", color:r.status==="upcoming"?"#f9fafb":"#4b5563" }}>{r.city}</div>
+              <div style={{ fontSize:"10px", color:"#374151" }}>{r.venue}</div>
+              <div style={{ fontSize:"10px", color:r.status==="upcoming"?"#f59e0b":"#1f2937", marginTop:"1px" }}>{r.format}</div>
+            </div>
+            <div style={{ textAlign:"right" }}>
+              <div style={{ fontSize:"12px", fontWeight:700, color:r.status==="upcoming"?"#f9fafb":"#374151" }}>{r.date}</div>
+              <div style={{ fontSize:"9px", marginTop:"4px", color:r.status==="complete"?"#22c55e":"#f59e0b", background:r.status==="complete"?"rgba(34,197,94,.09)":"rgba(245,158,11,.09)", borderRadius:"4px", padding:"1px 6px", fontWeight:700, textTransform:"uppercase", display:"inline-block" }}>
+                {r.status==="complete"?"✓ Done":"Upcoming"}
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+    )}
+
+    {/* ══ INJURIES ══ */}
+    {tab==="injuries" && (
+      <div style={{ animation:"fadeIn .3s ease" }}>
+        <div style={{ fontWeight:800, fontSize:"16px", marginBottom:"3px" }}>Injury Report</div>
+        <div style={{ fontSize:"10px", color:"#374151", marginBottom:"12px" }}>Add updates in context box · Hit 🔄 to recalculate picks</div>
+        {STATIC_DATA.injuries.map(inj => (
+          <div key={inj.rider} style={{ background:inj.status==="OUT"?"rgba(239,68,68,.06)":"rgba(245,158,11,.06)", border:`1px solid ${inj.status==="OUT"?"rgba(239,68,68,.2)":"rgba(245,158,11,.2)"}`, borderRadius:"9px", padding:"12px", marginBottom:"7px" }}>
+            <div style={{ display:"flex", justifyContent:"space-between", alignItems:"flex-start" }}>
+              <div style={{ fontWeight:800, fontSize:"15px" }}>{inj.rider}</div>
+              <div style={{ fontSize:"9px", fontWeight:800, padding:"2px 7px", borderRadius:"5px", color:inj.status==="OUT"?"#fca5a5":"#fcd34d", background:inj.status==="OUT"?"rgba(239,68,68,.18)":"rgba(245,158,11,.18)" }}>{inj.status}</div>
+            </div>
+            <div style={{ fontSize:"12px", color:"#d1d5db", marginTop:"5px" }}>🩺 {inj.issue}</div>
+            <div style={{ fontSize:"11px", color:"#4b5563", marginTop:"3px" }}>📋 {inj.impact}</div>
+          </div>
+        ))}
+        <div style={{ background:"rgba(255,255,255,.02)", border:"1px solid rgba(255,255,255,.06)", borderRadius:"9px", padding:"12px" }}>
+          <div style={{ fontWeight:700, fontSize:"11px", color:"#4b5563", marginBottom:"7px", textTransform:"uppercase" }}>💡 Fantasy Impact</div>
+          <p style={{ color:"#d1d5db", fontSize:"12px", lineHeight:1.6, margin:0 }}>Tomac's hip is the key variable for Philly. If he's out it opens a podium slot for Hill, Stewart, or Ferrandis. Type the confirmed news in the context box at the top and hit Refresh for recalibrated picks.</p>
+        </div>
+      </div>
+    )}
+
+    {/* ══ POST-MORTEM ══ */}
+    {tab==="postmortem" && (
+      <div style={{ animation:"fadeIn .3s ease" }}>
+        <div style={{ marginBottom:"14px" }}>
+          <div style={{ fontWeight:800, fontSize:"16px" }}>Pick Post-Mortem</div>
+          <div style={{ fontSize:"11px", color:"#4b5563", marginTop:"2px" }}>AI learns from past misses to improve accuracy</div>
+        </div>
+
+        <div style={{ display:"grid", gridTemplateColumns:"repeat(3,1fr)", gap:"7px", marginBottom:"14px" }}>
+          {[["Rounds",PAST_ROUNDS.length,"#f59e0b"],["Pts Earned",totalPts,"#22c55e"],["Accuracy",`${accuracyPct}%`,"#818cf8"]].map(([lbl,val,color]) => (
+            <div key={lbl} style={{ background:`${color}11`, border:`1px solid ${color}22`, borderRadius:"9px", padding:"11px", textAlign:"center" }}>
+              <div style={{ fontSize:"9px", color:"#6b7280", textTransform:"uppercase" }}>{lbl}</div>
+              <div style={{ fontSize:"22px", fontWeight:900, color }}>{val}</div>
+            </div>
+          ))}
+        </div>
+
+        <div style={{ fontSize:"11px", color:"#6b7280", fontWeight:700, textTransform:"uppercase", letterSpacing:".06em", marginBottom:"8px" }}>Round-by-Round</div>
+        {PAST_ROUNDS.map(r => {
+          const acc = Math.round((r.pointsEarned/r.maxPoints)*100);
+          return (
+            <div key={r.round} style={{ background:"rgba(255,255,255,.02)", border:"1px solid rgba(255,255,255,.06)", borderRadius:"9px", padding:"12px", marginBottom:"8px" }}>
+              <div style={{ display:"flex", justifyContent:"space-between", alignItems:"flex-start", marginBottom:"8px" }}>
+                <div>
+                  <div style={{ fontWeight:700, fontSize:"14px" }}>Round {r.round} · {r.city}</div>
+                  <div style={{ fontSize:"10px", color:"#4b5563" }}>{r.date}</div>
+                </div>
+                <div style={{ textAlign:"right" }}>
+                  <div style={{ fontWeight:800, fontSize:"16px", color:acc>=45?"#22c55e":acc>=30?"#f59e0b":"#ef4444" }}>{r.pointsEarned}<span style={{ fontSize:"11px", color:"#4b5563" }}>/{r.maxPoints}</span></div>
+                  <div style={{ fontSize:"9px", color:"#4b5563" }}>{acc}%</div>
+                </div>
+              </div>
+              <div style={{ display:"flex", gap:"5px", flexWrap:"wrap" }}>
+                {r.aiPicks.filter(p=>p.pos).map(p => {
+                  const hit = r.actualResults.find(a => a.pos===p.pos && a.rider===p.rider);
+                  const actual = r.actualResults.find(a => a.pos===p.pos);
+                  return (
+                    <div key={p.pos} style={{ background:hit?"rgba(34,197,94,.1)":"rgba(239,68,68,.1)", border:`1px solid ${hit?"rgba(34,197,94,.25)":"rgba(239,68,68,.25)"}`, borderRadius:"6px", padding:"4px 8px", fontSize:"10px" }}>
+                      <span style={{ color:hit?"#22c55e":"#ef4444", fontWeight:700 }}>P{p.pos}</span>
+                      <span style={{ color:"#d1d5db", marginLeft:"3px" }}>{p.rider.split(" ").pop()}</span>
+                      {!hit && actual && <span style={{ color:"#6b7280" }}> → {actual.rider.split(" ").pop()}</span>}
+                    </div>
+                  );
+                })}
+                {(() => {
+                  const wc = r.aiPicks.find(p=>p.wildcard);
+                  if (!wc) return null;
+                  return (
+                    <div style={{ background:r.wildcardHit?"rgba(168,85,247,.1)":"rgba(239,68,68,.1)", border:`1px solid ${r.wildcardHit?"rgba(168,85,247,.25)":"rgba(239,68,68,.25)"}`, borderRadius:"6px", padding:"4px 8px", fontSize:"10px" }}>
+                      <span style={{ color:r.wildcardHit?"#a855f7":"#ef4444", fontWeight:700 }}>⚡</span>
+                      <span style={{ color:"#d1d5db", marginLeft:"3px" }}>{wc.wildcard?.split(" ").pop()}</span>
+                      {!r.wildcardHit && <span style={{ color:"#6b7280" }}> miss</span>}
+                    </div>
+                  );
+                })()}
+              </div>
+            </div>
+          );
+        })}
+
+        {!postmortem && !pmLoading && (
+          <button onClick={runPostMortem} style={{ width:"100%", background:"linear-gradient(135deg,rgba(99,102,241,.18),rgba(99,102,241,.08))", border:"1px solid rgba(99,102,241,.35)", borderRadius:"10px", padding:"14px", cursor:"pointer", color:"#818cf8", fontWeight:800, fontSize:"14px", fontFamily:"inherit", textTransform:"uppercase", letterSpacing:".06em", display:"flex", alignItems:"center", justifyContent:"center", gap:"8px", marginTop:"8px" }}>
+            <span>🧠</span> Run AI Post-Mortem Analysis
+          </button>
+        )}
+        {pmLoading && (
+          <div style={{ background:"rgba(99,102,241,.07)", border:"1px solid rgba(99,102,241,.2)", borderRadius:"10px", padding:"14px", display:"flex", gap:"10px", alignItems:"center", marginTop:"8px" }}>
+            <Spinner color="#818cf8"/>
+            <div style={{ fontSize:"12px", color:"#818cf8" }}>Analyzing missed picks and patterns…</div>
+          </div>
+        )}
+        {pmError && <div style={{ fontSize:"11px", color:"#ef4444", marginTop:"8px", background:"rgba(239,68,68,.08)", border:"1px solid rgba(239,68,68,.2)", borderRadius:"8px", padding:"10px" }}>⚠️ {pmError}</div>}
+
+        {postmortem && (
+          <div style={{ animation:"fadeIn .3s ease", marginTop:"8px" }}>
+            <div style={{ background:"linear-gradient(135deg,rgba(99,102,241,.12),rgba(99,102,241,.04))", border:"1px solid rgba(99,102,241,.28)", borderRadius:"11px", padding:"14px", marginBottom:"10px" }}>
+              <div style={{ fontSize:"10px", color:"#818cf8", fontWeight:700, textTransform:"uppercase", letterSpacing:".08em", marginBottom:"6px" }}>🧠 Overall Assessment</div>
+              <p style={{ color:"#d1d5db", fontSize:"13px", lineHeight:1.6, margin:0 }}>{postmortem.overallAccuracy}</p>
+            </div>
+            {postmortem.keyLessons?.length > 0 && (
+              <div style={{ background:"rgba(255,255,255,.02)", border:"1px solid rgba(255,255,255,.06)", borderRadius:"11px", padding:"13px", marginBottom:"10px" }}>
+                <div style={{ fontSize:"10px", color:"#22c55e", fontWeight:700, textTransform:"uppercase", letterSpacing:".08em", marginBottom:"9px" }}>📚 Key Lessons</div>
+                {postmortem.keyLessons.map((l,i) => (
+                  <div key={i} style={{ display:"flex", gap:"8px", marginBottom:"7px" }}>
+                    <span style={{ color:"#22c55e", fontWeight:800, fontSize:"12px", flexShrink:0 }}>{i+1}.</span>
+                    <span style={{ color:"#d1d5db", fontSize:"12px", lineHeight:1.5 }}>{l}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+            {postmortem.riderPatterns?.length > 0 && (
+              <div style={{ background:"rgba(255,255,255,.02)", border:"1px solid rgba(255,255,255,.06)", borderRadius:"11px", padding:"13px", marginBottom:"10px" }}>
+                <div style={{ fontSize:"10px", color:"#f59e0b", fontWeight:700, textTransform:"uppercase", letterSpacing:".08em", marginBottom:"9px" }}>🏍 Rider Patterns</div>
+                {postmortem.riderPatterns.map((rp,i) => (
+                  <div key={i} style={{ background:"rgba(255,255,255,.02)", borderRadius:"8px", padding:"10px", marginBottom:"7px", border:"1px solid rgba(255,255,255,.04)" }}>
+                    <div style={{ fontWeight:700, fontSize:"13px", color:"#f9fafb", marginBottom:"3px" }}>{rp.rider}</div>
+                    <div style={{ fontSize:"12px", color:"#9ca3af", lineHeight:1.45, marginBottom:"4px" }}>{rp.insight}</div>
+                    <div style={{ fontSize:"11px", color:"#f59e0b" }}>→ {rp.recommendation}</div>
+                  </div>
+                ))}
+              </div>
+            )}
+            {postmortem.wildcardAnalysis && (
+              <div style={{ background:"rgba(168,85,247,.07)", border:"1px solid rgba(168,85,247,.22)", borderRadius:"11px", padding:"13px", marginBottom:"10px" }}>
+                <div style={{ fontSize:"10px", color:"#a855f7", fontWeight:700, textTransform:"uppercase", letterSpacing:".08em", marginBottom:"6px" }}>⚡ Wildcard Patterns</div>
+                <p style={{ color:"#d1d5db", fontSize:"12px", lineHeight:1.55, margin:0 }}>{postmortem.wildcardAnalysis}</p>
+              </div>
+            )}
+            {postmortem.improvementFocus?.length > 0 && (
+              <div style={{ background:"rgba(239,68,68,.06)", border:"1px solid rgba(239,68,68,.2)", borderRadius:"11px", padding:"13px", marginBottom:"10px" }}>
+                <div style={{ fontSize:"10px", color:"#ef4444", fontWeight:700, textTransform:"uppercase", letterSpacing:".08em", marginBottom:"8px" }}>🎯 Focus for Next Picks</div>
+                {postmortem.improvementFocus.map((f,i) => (
+                  <div key={i} style={{ display:"flex", gap:"8px", marginBottom:"6px" }}>
+                    <span style={{ color:"#ef4444", fontSize:"12px", flexShrink:0 }}>▸</span>
+                    <span style={{ color:"#d1d5db", fontSize:"12px", lineHeight:1.5 }}>{f}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+            <button onClick={runPostMortem} style={{ width:"100%", background:"rgba(99,102,241,.08)", border:"1px solid rgba(99,102,241,.2)", borderRadius:"8px", padding:"10px", cursor:"pointer", color:"#6b7280", fontWeight:700, fontSize:"11px", fontFamily:"inherit", textTransform:"uppercase", letterSpacing:".06em" }}>
+              🔁 Re-run Analysis
+            </button>
+          </div>
+        )}
+      </div>
+    )}
+
+    <div style={{ marginTop:"18px", paddingTop:"12px", borderTop:"1px solid rgba(255,255,255,.04)", fontSize:"9px", color:"#1f2937", textAlign:"center", lineHeight:1.8 }}>
+      🤖 AI picks powered by Claude · 🔄 Refresh anytime · 🧠 Post-mortem learns from misses<br/>
+      1st=25 · 2nd=22 · 3rd=20 · 4th=18 · 5th=16 · Wildcard=25 · Max=126
+    </div>
+  </div>
+</div>
+```
+
+);
+}
